@@ -110,6 +110,12 @@
   .mtitle{font-weight:800; font-size:14.5px}
   .msub{display:flex; flex-wrap:wrap; gap:6px; margin-top:5px; align-items:center; font-size:12px; color:var(--muted)}
   .hcb{display:inline-flex; align-items:center; gap:5px; background:var(--gold-soft); color:var(--gold2); border-radius:6px; padding:1px 8px; font-weight:700; font-size:11.5px}
+  .sportbreak{display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px}
+  .sportbreak button{background:var(--panel2); border:1px solid var(--line); border-radius:11px; padding:8px 14px; color:var(--text); cursor:pointer; text-align:left; font:inherit; min-width:120px}
+  .sportbreak button.on{border-color:var(--gold, #d4a95c); box-shadow:0 0 0 1px var(--gold, #d4a95c) inset}
+  .sportbreak .sn{font-size:11.5px; color:var(--muted)} .sportbreak .sv{font-size:17px; font-weight:800}
+  .sportbreak .ss{font-size:11px; color:var(--muted)}
+  @media (max-width:760px){ .sportbreak button{flex:1 1 40%} }
   .hcline{font-size:11.5px; color:var(--win); font-weight:700}
   .rule{background:var(--panel2); border:1px solid var(--line); border-radius:11px; padding:11px 14px; margin:-6px 0 18px; font-size:13px; line-height:1.7}
   .rule b{color:var(--muted); font-size:11px; letter-spacing:.04em; margin-right:8px}
@@ -441,6 +447,7 @@
         <input type="date" id="sumStart"> <span class="muted">〜</span> <input type="date" id="sumEnd">
         <button class="btn sm" id="sumCustomBtn">この期間で集計</button>
       </div>
+      <div id="sportBreak" class="sportbreak"></div>
       <div class="kpis">
         <div class="kpi"><div class="k">賭金合計</div><div class="v num" id="kWager">-</div></div>
         <div class="kpi"><div class="k">戻し合計</div><div class="v num" id="kPayout">-</div></div>
@@ -1728,7 +1735,7 @@ async function submitSingle(){
 /* ============================================================
    収支集計
    ============================================================ */
-const sumState = { unit:'week', anchor:new Date(), custom:null };
+const sumState = { unit:'week', anchor:new Date(), custom:null, sport:'all' };
 function periodRange(){
   const { unit, anchor:a, custom } = sumState, now = new Date();
   if (custom) return { s:custom.s, e:custom.e, nav:false, sub:'期間指定',
@@ -1772,7 +1779,23 @@ async function runSummary(start, end, label, sub){
   });
   try { await ensureBets(ms.map(m => m.id)); } catch(err){ handleDbError(err, '集計に失敗'); return; }
   const people = {}; let wager = 0, payout = 0; const hid = hiddenNames(); const usedMatches = new Set();
+  // スポーツ別の収支(絞り込みに関係なく期間内すべてを集計)
+  const SP = { npb:'プロ野球', hsb_summer:'夏の甲子園', nba:'NBA' };
+  const spStat = { all:{ n:0, stake:0, profit:0 } };
   for (const m of ms){
+    const c = matchComp(m); const S = spStat[c] ||= { n:0, stake:0, profit:0 };
+    for (const b of (state.bets[m.id] || [])){
+      if (hid.has(b.name)) continue; const r = betResult(m, b); if (!r) continue;
+      for (const X of [S, spStat.all]){ X.n++; X.stake += Number(b.amount); X.profit += r.profit; }
+    }
+  }
+  if (sumState.sport !== 'all' && !spStat[sumState.sport]) sumState.sport = 'all';
+  $('#sportBreak').innerHTML = ['all', ...Object.keys(SP).filter(k => spStat[k])].map(k => {
+    const S = spStat[k] || { n:0, stake:0, profit:0 };
+    return `<button data-sp="${k}" class="${sumState.sport === k ? 'on' : ''}"><div class="sn">${k === 'all' ? 'すべて' : SP[k]}</div><div class="sv"><span class="${cls(S.profit)}">${zeny(S.profit, true)}</span></div><div class="ss">${S.n}口 ・ 賭金 ${zeny(S.stake)}</div></button>`;
+  }).join('');
+  const msShow = sumState.sport === 'all' ? ms : ms.filter(m => matchComp(m) === sumState.sport);
+  for (const m of msShow){
     for (const b of (state.bets[m.id] || [])){
       if (hid.has(b.name)) continue;
       const r = betResult(m, b); if (!r) continue;
@@ -1802,7 +1825,7 @@ async function runSummary(start, end, label, sub){
       <table class="t stack sub-t"><thead><tr><th>日付</th><th>試合</th><th>賭けた側</th><th class="r">結果</th><th class="r">賭金</th><th class="r">戻し</th><th class="r">収支</th></tr></thead><tbody>
       ${P.rows.sort((a,b) => effDate(a.m) - effDate(b.m)).map(x => `<tr>
         <td data-l="日付" class="muted">${mdw(effDate(x.m))}</td>
-        <td data-l="試合">${esc(displayTitle(x.m))} <span class="dim num">${x.m.score_fav}-${x.m.score_dog}</span></td>
+        <td data-l="試合"><span class="dim">${esc(compLabel(matchComp(x.m)))}</span> ${esc(displayTitle(x.m))} <span class="dim num">${x.m.score_fav}-${x.m.score_dog}</span></td>
         <td data-l="賭けた側"><span class="side-tag ${x.b.side === 'fav' ? 'fav' : ''}">${esc(sideName(x.m, x.b.side))}</span></td>
         <td data-l="結果" class="r"><span class="res ${x.r.t}">${esc(x.r.label)}</span></td>
         <td data-l="賭金" class="r">${zeny(Number(x.b.amount))}</td>
@@ -1811,6 +1834,7 @@ async function runSummary(start, end, label, sub){
       </tr>`).join('')}
       </tbody></table></td></tr>`).join('');
 }
+$('#sportBreak').addEventListener('click', e => { const b = e.target.closest('[data-sp]'); if (!b) return; sumState.sport = b.dataset.sp; refreshSummary(); });
 $$('#periodSeg button').forEach(b => b.onclick = () => {
   sumState.unit = b.dataset.u; sumState.custom = null; refreshSummary();
 });
