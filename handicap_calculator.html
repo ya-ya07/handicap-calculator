@@ -491,7 +491,7 @@
         <label class="field"><span>大会</span>
           <div class="seg compSeg" data-target="lineComp"><button data-c="auto" class="on">自動判別</button><button data-c="npb">プロ野球</button><button data-c="hsb_summer">夏の甲子園</button><button data-c="nba">NBA</button></div>
         </label>
-        <label class="field"><span>勝ち配当率(%)</span><input type="number" id="lineRate" value="90" step="0.1"></label>
+        <label class="field"><span>勝ち配当率(%) / 海外オッズ</span><input type="text" inputmode="decimal" id="lineRate" value="90" placeholder="90 / 1.90 / -110" autocomplete="off"><span class="tiny rateHint" data-for="lineRate"></span></label>
       </div>
       <div class="grid2" style="grid-template-columns:minmax(260px,1fr) 2.3fr; align-items:start">
         <label class="field"><span>LINEのハンデをそのまま貼り付け</span>
@@ -521,7 +521,7 @@
       </div>
       <div class="grid3">
         <label class="field"><span>ハンデ(空欄=未登録)</span><input type="text" id="sHc" placeholder="例: 1.1 / 1半3 / 2" list="hcList"></label>
-        <label class="field"><span>勝ち配当率(%)</span><input type="number" id="sRate" value="90" step="0.1"></label>
+        <label class="field"><span>勝ち配当率(%) / 海外オッズ</span><input type="text" inputmode="decimal" id="sRate" value="90" placeholder="90 / 1.90 / -110" autocomplete="off"><span class="tiny rateHint" data-for="sRate"></span></label>
         <label class="field"><span>メモ(任意)</span><input type="text" id="sMemo"></label>
       </div>
       <label class="field"><span>試合名(自動入力・編集可)</span><input type="text" id="sName"></label>
@@ -557,7 +557,7 @@
         <label class="field"><span>受け側の得点</span><input type="number" id="eScoreDog"></label>
       </div>
       <div class="grid2">
-        <label class="field"><span>勝ち配当率(%)</span><input type="number" id="eRate" step="0.1"></label>
+        <label class="field"><span>勝ち配当率(%) / 海外オッズ</span><input type="text" inputmode="decimal" id="eRate" placeholder="90 / 1.90 / -110" autocomplete="off"><span class="tiny rateHint" data-for="eRate"></span></label>
         <label class="field"><span>メモ</span><input type="text" id="eMemo"></label>
       </div>
     </div>
@@ -652,6 +652,23 @@ function canFetch(m){ return !!(m.npb_team_fav && m.npb_team_dog); }
    ハンデ計算(独自ルール)
    境界の1列だけ分計算、それ以外は丸勝ち/丸負け。
    ============================================================ */
+// 勝ち配当率の入力: 「90」(%)、「1.95」(海外のデシマルオッズ)、「-110」「+150」(アメリカンオッズ)に対応
+function parseRate(v){
+  let t = String(v ?? '').trim().replace(/[０-９．＋－ー]/g, ch => ({'．':'.','＋':'+','－':'-','ー':'-'}[ch] || String.fromCharCode(ch.charCodeAt(0) - 0xFEE0)));
+  if (!t) return null;
+  t = t.replace(/[%％倍x×\s]/g, '');
+  if (!/^[+-]?\d+(\.\d+)?$/.test(t)) return null;
+  const x = Number(t);
+  let r;
+  if (/^[+-]/.test(t) && Math.abs(x) >= 100) r = x > 0 ? x : 10000 / -x;   // アメリカン
+  else if (x >= 1 && x < 10) r = (x - 1) * 100;                              // デシマルオッズ
+  else if (x >= 10 && x <= 1000) r = x;                                       // %
+  else return null;
+  r = Math.round(r * 100) / 100;
+  return r > 0 ? r : null;
+}
+const oddsOf = r => (Number(r) / 100 + 1).toFixed(2);
+const rateLabel = r => `${Number(Number(r).toFixed(2))}%(オッズ ${oddsOf(r)})`;
 function clean(x){ return Math.round(x * 1e6) / 1e6; }
 function parseHC(raw, comp){
   if (raw === null || raw === undefined) return null;
@@ -1268,7 +1285,7 @@ function renderDetail(){
       <div class="info-grid">
         <div class="info"><div class="k">出し側</div><div class="v">${m.npb_team_fav && !isZeroHc(m) ? esc(m.npb_team_fav) : '<span class="dim">—</span>'}</div></div>
         <div class="info"><div class="k">ハンデ</div><div class="v ${hasHc(m) ? '' : ''}" style="${hasHc(m) ? 'color:var(--gold2)' : 'color:var(--warn)'}">${hasHc(m) ? (isZeroHc(m) ? 'なし (0)' : esc(hcText(m))) : '未登録'}</div></div>
-        <div class="info"><div class="k">勝ち配当率</div><div class="v num">${Number(m.payout_rate)}%</div></div>
+        <div class="info"><div class="k">勝ち配当率</div><div class="v num">${Number(Number(m.payout_rate).toFixed(2))}%<div class="tiny">オッズ ${oddsOf(m.payout_rate)}</div></div></div>
         <div class="info"><div class="k">メモ</div><div class="v" style="font-size:13px">${m.memo ? esc(m.memo) : '<span class="dim">—</span>'}</div></div>
       </div>
       ${(() => { const h = hasHc(m) && !isZeroHc(m) ? hcLadderHtml(m) : ''; return h ? `<div class="rule"><div class="rt">勝敗ライン<span class="tiny">(出し側の点差で判定)</span></div>${h}</div>` : ''; })()}
@@ -1367,7 +1384,7 @@ function openEdit(m){
   $('#eHc').value = m.hc || '';
   $('#eFav').value = m.npb_team_fav || '';
   $('#eDog').value = m.npb_team_dog || '';
-  $('#eRate').value = m.payout_rate;
+  $('#eRate').value = m.payout_rate; $('#eRate').dispatchEvent(new Event('input'));
   $('#eMemo').value = m.memo || '';
   const showScore = m.settled && !m.cancelled;
   $('#eScoreRow').style.display = showScore ? '' : 'none';
@@ -1394,10 +1411,11 @@ $('#eSave').onclick = async () => {
   const scored = m.settled && !m.cancelled;
   if (scored && !p){ $('#eHc').classList.add('invalid'); toast('確定済みの試合はハンデを空にできません', 'err'); return; }
   const date = $('#eDate').value || null;
+  if (parseRate($('#eRate').value) === null){ toast('勝ち配当率かオッズを正しく入力してください(例: 90 / 1.95 / -110)', 'err'); return; }
   const upd = {
     name: $('#eName').value.trim() || null, hc, match_date: date,
     npb_team_fav: $('#eFav').value.trim() || null, npb_team_dog: $('#eDog').value.trim() || null,
-    payout_rate: Number($('#eRate').value) || 90, memo: $('#eMemo').value.trim() || null,
+    payout_rate: parseRate($('#eRate').value), memo: $('#eMemo').value.trim() || null,
   };
   if (m.npb_date && date) upd.npb_date = date;
   if (scored){
@@ -1436,6 +1454,11 @@ $$('#addTabSeg button').forEach(b => b.onclick = () => {
   $('#addLine').style.display = addTab === 'line' ? '' : 'none';
   $('#addSingle').style.display = addTab === 'single' ? '' : 'none';
   updateAddFoot();
+});
+['lineRate','sRate','eRate'].forEach(id => {
+  const upd = () => { const r = parseRate($('#'+id).value), h = document.querySelector(`.rateHint[data-for="${id}"]`);
+    if (h) h.innerHTML = r === null ? '<span style="color:var(--warn)">入力を確認してください</span>' : `→ 勝ち配当率 ${rateLabel(r)}`; };
+  $('#'+id).addEventListener('input', upd); upd();
 });
 const compOf = target => $(`.compSeg[data-target="${target}"] button.on`).dataset.c;
 $$('.compSeg').forEach(seg => $$('button', seg).forEach(b => b.onclick = () => {
@@ -1632,7 +1655,8 @@ $('#addSubmitBtn').onclick = async () => {
 };
 async function submitLine(){
   const date = $('#lineDate').value, comp = compOf('lineComp');
-  const rate = Number($('#lineRate').value) || 90;
+  const rate = parseRate($('#lineRate').value);
+  if (rate === null){ toast('勝ち配当率かオッズを正しく入力してください(例: 90 / 1.95 / -110)', 'err'); return; }
   if (!date){ toast('試合日を選んでください', 'err'); return; }
   const sel = lineRows.filter(r => r.include && ['new','update'].includes(r.action));
   const inserts = sel.filter(r => r.action === 'new').map(r => ({
@@ -1656,6 +1680,7 @@ async function submitLine(){
 }
 async function submitSingle(){
   const date = $('#sDate').value || null;
+  if (parseRate($('#sRate').value) === null){ toast('勝ち配当率かオッズを正しく入力してください(例: 90 / 1.95 / -110)', 'err'); return; }
   let comp = compOf('sComp');
   let byComp = null;
   if (comp === 'auto'){
@@ -1687,7 +1712,7 @@ async function submitSingle(){
   }
   try {
     const { data, error } = await sb.from('matches').insert({
-      name, hc, memo: $('#sMemo').value.trim() || null, payout_rate: Number($('#sRate').value) || 90, settled: false,
+      name, hc, memo: $('#sMemo').value.trim() || null, payout_rate: parseRate($('#sRate').value), settled: false,
       match_date: date, npb_date: npbDate, npb_team_fav: fav || null, npb_team_dog: dog || null, npb_competition: comp,
     }).select().single();
     if (error) throw error;
